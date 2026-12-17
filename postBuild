@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+python -m ipykernel install --sys-prefix --name python3 --display-name 'Python 3 (ipykernel)'
+python - <<'PY'
+from pathlib import Path
+import jupyterlab
+from jupyter_client import KernelManager
+
+static = Path(jupyterlab.__file__).resolve().parent / 'static'
+for pattern in ('main.*.js', 'jlab_core.*.js'):
+    if not any(p.is_file() and p.stat().st_size for p in static.glob(pattern)):
+        raise RuntimeError(f'Recurso de JupyterLab ausente: {pattern}')
+km = KernelManager(kernel_name='python3')
+client = None
+try:
+    km.start_kernel()
+    client = km.client()
+    client.start_channels()
+    client.wait_for_ready(timeout=60)
+    response = client.execute_interactive(
+        'import numpy, scipy, pandas, matplotlib; '
+        'from scipy.optimize import brentq; '
+        'assert abs(brentq(lambda x: x - 2, 0, 3) - 2) < 1e-10',
+        timeout=60,
+    )
+    if response['content']['status'] != 'ok':
+        raise RuntimeError('Falló la comprobación del kernel.')
+finally:
+    if client is not None:
+        client.stop_channels()
+    if km.has_kernel:
+        km.shutdown_kernel(now=True)
+print('Preflight Binder: OK')
+PY
